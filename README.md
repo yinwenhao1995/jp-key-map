@@ -4,12 +4,13 @@
 
 - 主程序：`JpKeyMap.exe`（窗口标题“日文键盘映射”，自带应用图标）
 - 绿色便携：程序、配置、日志都保存在 `JpKeyMap.exe` 所在目录下，整个文件夹可移动。
-- 关闭窗口后映射仍由后台守护进程 + Kanata 持续运行，开机自启由计划任务 `JpKeyMap-Kanata` 托管。
+- 关闭设置窗口会最小化到**系统托盘**（左键托盘图标重新打开，右键菜单可退出设置界面）；映射由后台守护进程 + Kanata 持续运行，开机自启由计划任务 `JpKeyMap-Kanata` 托管。
+- 开机时只有计划任务启动后台映射（无窗口、无托盘图标）；手动从开始菜单/桌面打开程序后才出现托盘图标。
 - 后台不启动任何网页服务器。
 
 ## 下载与使用（发布包）
 
-从 GitHub Releases 下载 `JpKeyMap-v1.0.0-win64.zip`，解压到任意目录（例如 `D:\Program Files\JpKeyMap`），目录结构：
+从 GitHub Releases 下载 `JpKeyMap-v1.0.1-win64.zip`，解压到任意目录（例如 `D:\Program Files\JpKeyMap`），目录结构：
 
 ```
 JpKeyMap\

@@ -448,7 +448,7 @@
     }
     html += '<button class="btn btn-ghost push-right" data-action="goto" data-tab="mapping">检测映射页</button></div>';
     if (s.configExists && !driverOk) html += '<div class="small text-warn mt-8">驱动未安装或未生效，映射暂时无法启动。</div>';
-    if (s.kanataRunning && s.autostartEnabled) html += '<div class="small muted mt-8">当前映射由开机自启后台守护（SYSTEM 计划任务 JpKeyMap-Kanata）托管，关闭设置界面后仍自动保持运行。</div>';
+    if (s.kanataRunning && s.autostartEnabled) html += '<div class="small muted mt-8">当前映射由开机自启后台守护（SYSTEM 计划任务 JpKeyMap-Kanata）托管，关闭窗口最小化到托盘或退出设置界面后仍自动保持运行。</div>';
     html += '</div>';
     html += '</div>'; // end grid-2
 
@@ -492,7 +492,7 @@
       '<div class="card-sub">恢复内置键盘原始行为，移除驱动、开机自启与守护进程</div></div><span class="badge red">不可逆</span></div>' +
       '<p class="small muted">将停止 Kanata 与后台守护、删除开机自启任务、卸载 Interception 驱动，并从备份恢复安装前的键盘/鼠标类注册表快照；完成后需要重启电脑。备份、日志与本程序会保留；本次操作不创建/修改系统还原点。</p>' +
       '<div class="row"><button class="btn btn-danger-ghost" data-action="rollback-ask">一键回滚 / 卸载驱动…</button>' +
-      '<button class="btn btn-ghost push-right" data-action="quit-ask">关闭设置界面</button>' +
+      '<button class="btn btn-ghost push-right" data-action="quit-ask">退出设置界面</button>' +
       '<button class="btn btn-ghost" data-action="refresh">刷新状态</button></div></div>';
 
     root.innerHTML = html;
@@ -921,9 +921,9 @@
   }
   function showQuitModal() {
     showModal(
-      '<h2>关闭设置界面？</h2><p class="small muted">关闭窗口会退出设置界面进程并释放 WebView 内存；<b>不会停止</b>已运行的 Kanata 映射与开机自启守护。如需停止映射，请先点击【停止映射】或【一键回滚】。下次设置可重新打开本程序。</p>' +
+      '<h2>退出设置界面？</h2><p class="small muted">直接关闭窗口会最小化到系统托盘，映射继续运行。此处退出会结束设置界面进程（托盘图标消失）并释放 WebView 内存；<b>不会停止</b>已运行的 Kanata 映射与开机自启守护。如需停止映射，请先点击【停止映射】或【一键回滚】。下次可从开始菜单或桌面重新打开本程序。</p>' +
       '<div class="modal-actions"><button class="btn btn-ghost" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="quit-confirm">关闭设置界面</button></div>'
+      '<button class="btn btn-primary" data-action="quit-confirm">退出设置界面</button></div>'
     );
   }
 

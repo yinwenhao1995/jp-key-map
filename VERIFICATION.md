@@ -104,3 +104,12 @@
 - 内置 `config\config.json` + `config\kanata.kbd` 使用默认输出：`Delete / RShift / LAlt / RAlt / RWin`（updatedAt 2026-12-31 17:00:00.000）。
 - 包内 Kanata 校验：`bin\kanata_wintercept.exe --check -c config\kanata.kbd` → exit 0，`config file is valid`。
 - 回滚脚本改为相对脚本目录定位程序/备份/日志；PowerShell 语法解析通过。
+
+
+## 8. 托盘图标修复（2027-01-01，v1.0.1）
+
+- 现象：旧版窗口关闭即退出 UI，且未创建托盘图标；开机计划任务只启动后台映射（无 UI/托盘），因此托盘中看不到图标。
+- 修改：`src/main.rs` 增加 Tauri TrayIcon（`jpkeymap-tray`，图标 `icons/icon32.png`，菜单“打开日文键盘映射 / 退出设置界面（后台映射继续运行）”）；关闭窗口改为隐藏到托盘；左键托盘图标恢复窗口；托盘/界面退出按钮才结束设置界面进程。后台映射仍由 SYSTEM 计划任务独立运行。
+- 实测（2026-01-01 01:38）：从 `D:\Program Files\JpKeyMap\JpKeyMap.exe` 启动 UI，页脚显示“关闭窗口会最小化到系统托盘”；关闭窗口后 UI 进程存活（pid 10664）且 Tauri 主窗口隐藏；Windows 托盘溢出区（显示隐藏的图标）中可见“日文键盘映射”托盘图标（UIA 枚举到 Button），说明托盘图标已创建。
+- 说明：Windows 11 默认把新托盘图标放入溢出区（^）；可将其拖到任务栏托盘区常驻显示。
+- 版本：v1.0.1（重新构建 `JpKeyMap.exe` 并部署到 `D:\Program Files\JpKeyMap`，SYSTEM 监督进程与 Kanata 已重启运行）。

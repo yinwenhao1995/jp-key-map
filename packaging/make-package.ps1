@@ -3,7 +3,7 @@
 # RuntimeDir must contain bin\kanata_wintercept.exe, bin\interception.dll and Interception\.
 param(
     [string]$RuntimeDir = 'D:\Program Files\JpKeyMap',
-    [string]$Version = '1.0.0'
+    [string]$Version = '1.0.1'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
