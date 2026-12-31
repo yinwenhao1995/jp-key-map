@@ -1,0 +1,103 @@
+{
+  "version": 2,
+  "deviceName": "Built-in PS/2 Keyboard (ACPI\\MSFT0001)",
+  "deviceHwid": [
+    "ACPI\\VEN_MSFT&DEV_0001",
+    "ACPI\\MSFT0001",
+    "*MSFT0001"
+  ],
+  "hardwareIdHex": "41004300500049005c00560045004e005f004d0053004600540026004400450056005f003000300030003100000041004300500049005c004d00530046005400300030003000310000002a004d00530046005400300030003000310000000000",
+  "slots": [
+    {
+      "order": 1,
+      "scanCode": 125,
+      "scanHex": "0x7D",
+      "kanataKey": "¥",
+      "display": "0x7D",
+      "target": "Delete",
+      "targetKeys": [
+        {
+          "name": "Delete",
+          "label": "Del",
+          "display": "Delete",
+          "token": "del",
+          "vk": 46,
+          "modifier": false
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "scanCode": 115,
+      "scanHex": "0x73",
+      "kanataKey": "ro",
+      "display": "0x73",
+      "target": "RShift",
+      "targetKeys": [
+        {
+          "name": "RShift",
+          "label": "Shift",
+          "display": "RShift",
+          "token": "rsft",
+          "vk": 161,
+          "modifier": true
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "scanCode": 123,
+      "scanHex": "0x7B",
+      "kanataKey": "muhenkan",
+      "display": "0x7B",
+      "target": "LAlt",
+      "targetKeys": [
+        {
+          "name": "LAlt",
+          "label": "LAlt",
+          "display": "LAlt",
+          "token": "lalt",
+          "vk": 164,
+          "modifier": true
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "scanCode": 121,
+      "scanHex": "0x79",
+      "kanataKey": "henkan",
+      "display": "0x79",
+      "target": "RAlt",
+      "targetKeys": [
+        {
+          "name": "RAlt",
+          "label": "Alt",
+          "display": "RAlt",
+          "token": "ralt",
+          "vk": 165,
+          "modifier": true
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "scanCode": 112,
+      "scanHex": "0x70",
+      "kanataKey": "katakana",
+      "display": "0x70",
+      "target": "RWin",
+      "targetKeys": [
+        {
+          "name": "RWin",
+          "label": "Win",
+          "display": "RWin",
+          "token": "rmet",
+          "vk": 92,
+          "modifier": true
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-31 17:00:00.000"
+}

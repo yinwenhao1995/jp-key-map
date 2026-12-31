@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>日文键盘映射</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ======================= DETECTION CHILD WINDOW ======================= -->
+  <div id="detect-page" class="detect-page hidden">
+    <header class="detect-header">
+      <div class="detect-title">日文键盘映射 · 按键检测</div>
+      <div class="detect-sub">内置键盘 · Interception 原始扫描码 · 默认：第 1→Delete / 2→右 Shift / 3→左 Alt / 4→右 Alt / 5→右 Win（可自定义）</div>
+    </header>
+    <div class="detect-body">
+      <div id="dc-devices" class="detect-devices">正在读取 Interception 键盘设备列表…</div>
+      <div id="dc-status" class="detect-status">正在初始化…</div>
+      <div id="dc-detail" class="detect-detail"></div>
+      <div class="detect-list-wrap">
+        <div class="detect-list-title">已完成的按键（按顺序）</div>
+        <div id="dc-list" class="detect-list"></div>
+      </div>
+      <div class="detect-buttons">
+        <button id="dc-start" class="btn btn-primary btn-lg" type="button">开始检测（点击后按提示依次按键）</button>
+        <button id="dc-restart" class="btn btn-ghost" type="button">重新开始</button>
+        <button id="dc-close" class="btn btn-ghost push-right" type="button">关闭/取消</button>
+      </div>
+      <div id="dc-footer" class="detect-footer">本工具只读取内置键盘（ACPI\MSFT0001）；所有按键都会原样透传给 Windows；外接/虚拟键盘不会计入。</div>
+    </div>
+  </div>
+
+  <!-- ======================= MAIN APP ======================= -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">あ</div>
+        <div>
+          <h1>日文键盘映射</h1>
+          <p>内置键盘 · Interception 原始扫描码 · 5 个特殊键 + 自定义目标键 / 组合键</p>
+        </div>
+      </div>
+      <div id="status-pills" class="status-pills"></div>
+    </header>
+    <nav class="tabs" id="tabs">
+      <button type="button" class="tab-btn" data-action="tab" data-tab="status">状态与安装</button>
+      <button type="button" class="tab-btn" data-action="tab" data-tab="detect">按键检测</button>
+      <button type="button" class="tab-btn" data-action="tab" data-tab="mapping">检测映射</button>
+      <button type="button" class="tab-btn" data-action="tab" data-tab="verify">验证测试</button>
+      <button type="button" class="tab-btn" data-action="tab" data-tab="logs">日志</button>
+    </nav>
+    <main class="content">
+      <div id="banner-root"></div>
+      <section id="tab-status" class="tab-panel"></section>
+      <section id="tab-detect" class="tab-panel hidden"></section>
+      <section id="tab-mapping" class="tab-panel hidden"></section>
+      <section id="tab-verify" class="tab-panel hidden"></section>
+      <section id="tab-logs" class="tab-panel hidden"></section>
+    </main>
+    <footer class="global-footer">JpKeyMap · 仅内置键盘生效 · 关闭窗口即退出设置界面并释放内存（后台映射继续运行） · 配置与日志位于 C:\ProgramData\JpKeyMap</footer>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
+  <script src="app.js"></script>
+</body>
+</html>

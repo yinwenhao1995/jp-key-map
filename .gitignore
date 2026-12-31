@@ -1,0 +1,11 @@
+/target
+/gen/schemas
+*.log
+*.tmp
+config/
+logs/
+backup/
+deliverables/
+progress/
+__pycache__/
+*.pyc
