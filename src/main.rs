@@ -13,23 +13,12 @@ mod mapping;
 mod model;
 mod ops;
 mod paths;
+mod settings;
 mod state;
 mod system;
 mod util;
 
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WindowEvent,
-};
-
-fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-    }
-}
+use tauri::{Emitter, Manager, WindowEvent};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -62,13 +51,15 @@ fn main() {
             commands::get_report,
             commands::get_target_options,
             commands::apply_mapping,
-            commands::set_autostart,
+            commands::set_mapping_task,
+            commands::remove_mapping_task,
             commands::start_mapping,
             commands::stop_mapping,
             commands::rollback_all,
             commands::verify_begin,
             commands::verify_end,
             commands::hook_snapshot,
+            commands::get_close_check,
             commands::exit_app,
             commands::get_logs,
             commands::read_log,
@@ -84,46 +75,6 @@ fn main() {
             }
 
             hook::start();
-
-            // System tray: only present while the settings UI process is running.
-            // At boot the scheduled task runs `--op run-kanata` (background only),
-            // which never creates a window or tray icon.
-            let show_item = MenuItem::with_id(app, "tray-show", "打开日文键盘映射", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(
-                app,
-                "tray-quit",
-                "退出设置界面（后台映射继续运行）",
-                true,
-                None::<&str>,
-            )?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon32.png"))?;
-            TrayIconBuilder::with_id("jpkeymap-tray")
-                .icon(icon)
-                .tooltip("日文键盘映射")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "tray-show" => show_main_window(app),
-                    "tray-quit" => {
-                        hook::stop();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| match event {
-                    TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    }
-                    | TrayIconEvent::DoubleClick {
-                        button: MouseButton::Left,
-                        ..
-                    } => show_main_window(tray.app_handle()),
-                    _ => {}
-                })
-                .build(app)?;
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -132,10 +83,10 @@ fn main() {
                     hook::stop();
                     window.app_handle().exit(0);
                 } else {
-                    // Keep the settings process and its tray icon alive; explicit
-                    // quit is available from the tray menu or the UI quit button.
+                    // Ask the UI to show the close reminder (scheduled-task check)
+                    // before actually exiting the settings window.
                     api.prevent_close();
-                    let _ = window.hide();
+                    let _ = window.emit("ui-close-requested", ());
                 }
             }
         })

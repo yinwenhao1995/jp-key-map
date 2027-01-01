@@ -7,7 +7,7 @@
 1. 双击 `D:\Program Files\JpKeyMap\rollback.cmd`（或右键“以管理员身份运行”）。
 2. UAC 弹窗点击“是”。
 3. 脚本 `D:\Program Files\JpKeyMap\rollback.ps1` 依次执行，过程写入 `D:\Program Files\JpKeyMap\logs\rollback.log`：
-   - 停止并删除计划任务 `JpKeyMap-Kanata`，以及历史任务名 `G83JisRemap-Kanata`、`G83键盘映射`、`G83Remap-Kanata`；
+   - 从 `config\settings.json` 的 `taskName` 字段读取当前自定义任务名（如果存在），连同默认任务名 `JpKeyMap-Kanata` 及历史任务名 `G83JisRemap-Kanata`、`G83键盘映射`、`G83Remap-Kanata` 一起停止并删除；
    - 结束 `JpKeyMap.exe`（含界面与 SYSTEM supervisor）、`kanata_wintercept.exe` 以及旧名 `G83JisRemap.exe` 进程；
    - 执行 `D:\Program Files\JpKeyMap\Interception\command line installer\install-interception.exe /uninstall`；
    - 用 `reg import` 恢复安装前备份：
@@ -31,8 +31,14 @@
 ## 方式 B：手动步骤（管理员 PowerShell）
 
 ```powershell
-# 1. 删除计划任务（存在则删）
-foreach ($n in @('JpKeyMap-Kanata', 'G83JisRemap-Kanata', ('G83' + [char]0x952E + [char]0x76D8 + [char]0x6620 + [char]0x5C04), 'G83Remap-Kanata')) {
+# 1. 删除计划任务（存在则删）；包含 config\settings.json 中的自定义任务名
+$taskNames = @('JpKeyMap-Kanata', 'G83JisRemap-Kanata', ('G83' + [char]0x952E + [char]0x76D8 + [char]0x6620 + [char]0x5C04), 'G83Remap-Kanata')
+$settingsFile = 'D:\Program Files\JpKeyMap\config\settings.json'
+if (Test-Path -LiteralPath $settingsFile) {
+    $st = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($st.taskName) { $taskNames = @([string]$st.taskName) + $taskNames }
+}
+foreach ($n in ($taskNames | Select-Object -Unique)) {
     Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
     schtasks.exe /Delete /TN $n /F 2>$null | Out-Null
@@ -75,7 +81,12 @@ Test-Path 'C:\Windows\System32\drivers\mouse.sys'
 (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96b-e325-11ce-bfc1-08002be10318}').UpperFilters -join ','
 (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96f-e325-11ce-bfc1-08002be10318}').UpperFilters -join ','
 
-# 计划任务不存在；无相关进程
+# 计划任务不存在（含 settings.json 中曾设置的自定义任务名）；无相关进程
+$settingsFile = 'D:\Program Files\JpKeyMap\config\settings.json'
+if (Test-Path -LiteralPath $settingsFile) {
+    $st = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($st.taskName) { Get-ScheduledTask -TaskName ([string]$st.taskName) -ErrorAction SilentlyContinue }
+}
 Get-ScheduledTask -TaskName 'JpKeyMap-Kanata' -ErrorAction SilentlyContinue
 Get-Process -Name JpKeyMap, G83JisRemap, kanata_wintercept -ErrorAction SilentlyContinue
 ```

@@ -113,3 +113,54 @@
 - 实测（2026-01-01 01:38）：从 `D:\Program Files\JpKeyMap\JpKeyMap.exe` 启动 UI，页脚显示“关闭窗口会最小化到系统托盘”；关闭窗口后 UI 进程存活（pid 10664）且 Tauri 主窗口隐藏；Windows 托盘溢出区（显示隐藏的图标）中可见“日文键盘映射”托盘图标（UIA 枚举到 Button），说明托盘图标已创建。
 - 说明：Windows 11 默认把新托盘图标放入溢出区（^）；可将其拖到任务栏托盘区常驻显示。
 - 版本：v1.0.1（重新构建 `JpKeyMap.exe` 并部署到 `D:\Program Files\JpKeyMap`，SYSTEM 监督进程与 Kanata 已重启运行）。
+
+## 9. 开机自启状态在界面体现（2027-01-01，v1.0.3）
+
+- 需求：开机自启计划任务是否设置成功，必须直接体现在软件页面中。
+- 改动：
+  - `build.rs` 嵌入 Windows 应用清单 `requestedExecutionLevel level="requireAdministrator"`（保留 Common Controls v6 依赖）；双击/开始菜单启动时自动请求管理员权限，界面始终能查询 SYSTEM 计划任务并显示真实状态。
+  - `ui/app.js`：顶部状态条显示“开机自启任务已设置”；状态页“开机自动启动”卡片显示绿色“已设置成功”与“已设置成功：重启后映射自动生效”；非管理员兜底分支改为“待管理员确认 / 开机自启待管理员确认”，不再误报“开机自启关闭”。
+- 构建：`cargo build --release` 成功；`target\release\JpKeyMap.exe` 7,130,624 字节（2027-01-01 02:09），二进制内已含 `requireAdministrator` 清单；已部署到 `D:\Program Files\JpKeyMap\JpKeyMap.exe`，原 1.0.2 备份为 `backup\JpKeyMap-before-1.0.3.exe`。
+- 部署与后台：管理员脚本停止旧 UI/守护/Kanata，复制新 `JpKeyMap.exe`，启动计划任务 `JpKeyMap-Kanata`；新 supervisor 为 `JpKeyMap.exe` PID 17896，Kanata PID 12724，任务状态 Running。
+- 实测（UIA 文本采集，管理员窗口）：
+  - 以普通 `Start-Process`（未显式 `-Verb RunAs`）启动新 exe，窗口仍为管理员（“当前为管理员”），说明清单提权生效。
+  - 顶部状态条：“开机自启任务已设置”；卡片“开机自动启动”：“已设置成功”“已设置成功：重启后映射自动生效”；上次操作结果“成功：已注册计划任务 JpKeyMap-Kanata；映射与后台守护已在运行”。
+  - 点击“关闭设置界面”后检查弹窗显示：“已启用 · 运行中”“计划任务 JpKeyMap-Kanata 已设置成功（SYSTEM 后台守护运行中）”“计划任务设置成功：关闭窗口后映射继续由后台守护进程与 Kanata 运行，重启电脑后也会自动生效。”，确认按钮为“关闭窗口”。
+  - 确认关闭 UI 后，supervisor PID 17896 与 Kanata PID 12724 仍在运行。
+- 备注：`Start-Process` 启动后计划任务与映射未受影响；非管理员路径因清单提权已不会出现在正常启动场景中。
+
+## 10. 开机自动映射任务改为可自定义任务名（2027-01-01）
+
+- 需求：删除“开机自动启动”卡片，改为“设置开机自动映射任务”，计划任务名称可在界面中自定义并保存；状态页与关闭前检查弹窗明确显示任务设置结果与当前任务名。
+- 改动：
+  - 新增 `src/settings.rs`：读写程序目录 `config\settings.json` 的 `taskName` 字段（缺省或为空时回退默认值 `JpKeyMap-Kanata`）；`validate_task_name` 允许中文、英文字母、数字、空格及 `- _ . ( )`，最长 64 个字符，拒绝空名、`.`/`..`/以点结尾、非法字符及历史任务名（`G83JisRemap-Kanata` 等）。
+  - `src/system.rs`、`src/ops.rs`、`src/commands.rs`、`src/model.rs`、`src/main.rs`：计划任务注册、状态查询、关闭检查、移除、启动/停止、应用映射与回滚全部改为读取配置任务名；新增 `set_mapping_task` / `remove_mapping_task` 命令；改名流程先注册新任务并保存配置，再停旧映射并删除旧任务，最后通过新任务拉起重启；计划任务启动等待上限由 12 秒延长到 90 秒，并新增 `logs\supervisor.pid` 快路径以加速停止守护；同名且健康时直接返回成功、不打断映射。
+  - `ui/app.js`、`ui/styles.css`、`ui/index.html`：状态页新增“设置开机自动映射任务”卡片（任务名输入框、实时校验提示、设置/重新设置按钮、移除按钮、状态徽章与当前任务状态）；顶部状态条显示“开机映射任务已设置”；关闭弹窗、回滚确认、映射页文案均动态读取当前任务名。
+  - `deliverables/scripts/rollback.ps1` 与安装目录 `D:\Program Files\JpKeyMap\rollback.ps1`：回滚时读取 `config\settings.json` 中的自定义任务名，连同默认 `JpKeyMap-Kanata` 与历史任务名一并清理。
+- 构建与部署：
+  - `cargo test --release`：8 passed, 0 failed（`logs\cargo-test-elev.log`，2027-01-01 09:41:12；含 `settings.rs` 解析与任务名校验测试）。
+  - `cargo build --release` 成功；`target\release\JpKeyMap.exe` 与部署到 `D:\Program Files\JpKeyMap\JpKeyMap.exe` 的二进制均为 7,221,248 字节，SHA-256 一致：`ea3edf185bc0022a9dd25e30ca0e4854d2cb4b885d78bad4ee9240037daf680a`。
+  - 两个回滚脚本 PowerShell 语法解析通过，SHA-256 一致：`FA0E1928BD642F987600B534D50EC636AA6DFA2338845C80B6F684DD0515B195`。
+- 界面实测（UIA，管理员窗口，2027-01-01 09:41–09:44）：
+  - 状态页初始显示：顶部“映射运行中 · PID 22620”“开机映射任务已设置”；卡片“设置开机自动映射任务”“已设置成功”“计划任务「日文键盘映射-开机任务」已创建并启用……（当前状态：Running）”；输入框回填当前任务名。
+  - 非法名称校验：输入 `bad\name` 提示“任务名称包含不支持的字符「\」。仅支持中文、英文字母、数字、空格及 - _ . ( )”，【设置开机映射任务】按钮禁用；输入空值提示“任务名称不能为空”并禁用；输入 `abc.` 提示“任务名称不能为 . 或 ..，也不能以点（.）结尾”并禁用。
+  - 中文自定义任务名：将任务名改为 `JpKeyMap 改名测试` 并点击【设置开机映射任务】，约 18.6 秒完成；页面横幅与“上次操作结果”显示“已注册开机自动映射任务 JpKeyMap 改名测试；已通过计划任务启动后台守护与映射（Kanata PID 24940）”；`config\settings.json` 写入新任务名；旧任务 `日文键盘映射-开机任务` 查询返回“系统找不到指定的文件”；新任务存在且界面显示当前状态 Running；旧 supervisor 结束，新 supervisor 拉起新 Kanata PID 24940。
+  - 恢复默认任务名：将任务名改为 `JpKeyMap-Kanata` 并点击【设置开机映射任务】，约 19.4 秒完成；横幅与“上次操作结果”显示“已注册开机自动映射任务 JpKeyMap-Kanata；已通过计划任务启动后台守护与映射（Kanata PID 4848）”；`config\settings.json` 写回 `JpKeyMap-Kanata`；旧自定义任务 `JpKeyMap 改名测试` 已不存在；卡片显示“已设置成功 / 当前状态：Running”，顶部显示“开机映射任务已设置”。
+  - 关闭前检查：点击【关闭设置界面】后弹窗显示“关闭设置界面？”“计划任务：计划任务「JpKeyMap-Kanata」已设置成功（SYSTEM 后台守护运行中）”“后台映射：Kanata PID 4848”“计划任务设置成功：关闭窗口后映射继续由后台守护进程与 Kanata 运行，重启电脑后也会自动生效。”，确认按钮为“关闭窗口”；点击“关闭窗口”后设置界面进程 PID 12024 退出，supervisor PID 12896 与 Kanata PID 4848 继续运行。
+- 未做/待人工确认：
+  - 本次未重新执行完整关机重启后的自动拉起验证（任务结构仍为 SYSTEM + 系统启动触发器，改名后已通过手动触发验证）。
+  - 未在实机执行完整回滚流程（避免撤销当前可用映射）。
+  - 本次实测时尚未打包和发布新的 Release 压缩包；2027-01-01 10:09 主人确认后已生成并校验 `JpKeyMap-v1.0.3-win64.zip`（见第 11 节）。
+
+## 11. 发布压缩包打包与校验（2027-01-01）
+
+- 产物：`C:\Users\yinwe\Documents\默认项目\g83-jis-remap-rust\JpKeyMap-v1.0.3-win64.zip`（3,651,705 字节，SHA-256 `2d62b44b44c537fa35ef8b492fa79abef683b95ba154674ae114d4988f4fe0ad`）。
+- 内容：27 个文件，根目录 `JpKeyMap\`，含主程序 `JpKeyMap.exe`、`bin\`（Kanata、interception.dll）、`Interception\`、`config\`（默认 `config.json` 与 `kanata.kbd`）、`rollback.cmd`、`rollback.ps1`、`README.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。
+- 主程序与实测部署版一致：`JpKeyMap.exe` SHA-256 `ea3edf185bc0022a9dd25e30ca0e4854d2cb4b885d78bad4ee9240037daf680a`（与 `D:\Program Files\JpKeyMap\JpKeyMap.exe` 逐字节一致）。
+- 默认映射（发布包不使用本机用户配置）：`Delete / RShift / LAlt / RAlt / RWin`（扫描码 `0x7D / 0x73 / 0x7B / 0x79 / 0x70`）；`config.json` 与 `kanata.kbd` 与 v1.0.0 发布包默认配置逐字节一致；压缩包内无 `settings.json`、`logs`、`backup` 等个人数据。
+- 校验结果：
+  - `zipfile.testzip()` 返回 None（无损坏条目）。
+  - 解压到临时目录后运行 `bin\kanata_wintercept.exe --check -c config\kanata.kbd`：exit 0，`config file is valid`。
+  - `rollback.ps1` PowerShell 语法解析 0 错误；`rollback.cmd` 使用 `%~dp0rollback.ps1` 相对路径，不含旧 `ProgramData` 绝对路径（旧 `deliverables/scripts/rollback.cmd` 已同步修正）。
+  - `deliverables/config` 已恢复为上述默认配置，`deliverables/docs/README.md` 与项目 `README.md` 同步（下载文件名更新为 `JpKeyMap-v1.0.3-win64.zip`）。
+- 待确认：是否上传到 GitHub Releases `v1.0.3` 并同步源码到 GitHub（当前远端仍为 v1.0.1；上传属于对外发布操作，等待主人确认）。

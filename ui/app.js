@@ -51,13 +51,40 @@
   function pill(cls, text) {
     return '<span class="pill ' + cls + '"><span class="dot"></span>' + esc(text) + '</span>';
   }
+  // 与后端 settings::validate_task_name 保持一致的客户端校验。
+  function validateTaskName(raw) {
+    const name = String(raw == null ? '' : raw).trim();
+    if (!name) return { ok: false, name: '', error: '任务名称不能为空' };
+    if (Array.from(name).length > MAX_TASK_NAME_CHARS) {
+      return { ok: false, name: name, error: '任务名称不能超过 ' + MAX_TASK_NAME_CHARS + ' 个字符' };
+    }
+    if (name === '.' || name === '..' || name.endsWith('.')) {
+      return { ok: false, name: name, error: '任务名称不能为 . 或 ..，也不能以点（.）结尾' };
+    }
+    const bad = name.match(/[^\p{L}\p{N} ._\-()（）]/u);
+    if (bad) {
+      return { ok: false, name: name, error: '任务名称包含不支持的字符「' + bad[0] + '」。仅支持中文、英文字母、数字、空格及 - _ . ( )' };
+    }
+    const lower = name.toLowerCase();
+    if (LEGACY_TASKS.some((t) => t.toLowerCase() === lower)) {
+      return { ok: false, name: name, error: '任务名称「' + name + '」是旧版保留名称，请换一个名称' };
+    }
+    return { ok: true, name: name, error: '' };
+  }
+  function currentTaskName() {
+    return (status && ((status.task && status.task.name) || status.taskName)) || '';
+  }
 
   // ------------------------------------------------------------------ state
   let status = null;
   let report = null;
   let currentTab = 'status';
   let banner = null;
-  let applyEnableAutostart = true;
+  let applyEnableMappingTask = true;
+  // 开机自动映射任务名草稿：输入框聚焦期间不被状态轮询覆盖。
+  let taskNameDraft = '';
+  const LEGACY_TASKS = ['G83JisRemap-Kanata', 'G83键盘映射', 'G83Remap-Kanata'];
+  const MAX_TASK_NAME_CHARS = 64;
   const busy = { install: false, apply: false, autostart: false, map: false, rollback: false };
   const detect = { launching: false, token: null, status: null, report: null, timer: null, pollStart: 0, launchError: null, noWindowShown: false };
   let logsList = [];
@@ -302,10 +329,17 @@
     try {
       const s = await invoke('get_status');
       status = s;
-      if (s.hookReady) {
-        // nothing
+      const ae = document.activeElement;
+      const editingTaskName = !!(ae && ae.id === 'task-name-input');
+      if (!editingTaskName) {
+        taskNameDraft = currentTaskName();
       }
       renderHeader();
+      if (editingTaskName) {
+        // 用户正在输入任务名：只更新顶部状态条，避免重绘输入框导致失焦/打断中文输入法。
+        renderBanner();
+        return;
+      }
       renderAll();
     } catch (e) {
       if (!silent) toast('读取状态失败：' + err(e), 'err');
@@ -324,8 +358,9 @@
     if (s.kanataRunning) pills.push(pill('ok', '映射运行中 · PID ' + s.kanataPid));
     else if (s.configExists) pills.push(pill('warn', '映射已停止'));
     else pills.push(pill('', '未配置映射'));
-    if (s.autostartEnabled) pills.push(pill('ok', '开机自启已开启'));
-    else pills.push(pill('', '开机自启关闭'));
+    if (s.autostartEnabled) pills.push(pill('ok', '开机映射任务已设置'));
+    else if (!s.admin) pills.push(pill('warn', '开机映射任务待管理员确认'));
+    else pills.push(pill('', '开机映射任务未设置'));
     if (s.legacyTaskPresent) pills.push(pill('warn', '发现旧版计划任务'));
     root.innerHTML = pills.join('');
   }
@@ -392,7 +427,7 @@
         '<div class="card-sub">请按顺序完成；每个步骤的操作按钮都位于下方对应卡片内。</div></div></div><div class="stack" style="gap:0">' +
         flowItem(1, driverOk, '安装 Interception 驱动', driverOk ? '驱动已安装并正在运行' : (s.driverInstalled ? '驱动已安装，等待重启电脑生效' : '需要管理员权限；安装后必须重启一次电脑'), driverOk ? 'done' : 'todo') +
         flowItem(2, !!report, '检测内置键盘上的 5 个特殊键', '打开检测窗口（管理员），按提示依次按下 5 个特殊键，每个键连续按 3 次；原始扫描码与次数会自动记录', report ? 'done' : 'todo') +
-        flowItem(3, s.configExists, '保存映射并启用开机自启', '默认依次映射为 Delete / 右 Shift / 左 Alt / 右 Alt / 右 Win，可在【检测映射】中自定义目标键与组合键；建议同时开启【开机自动启动】', s.configExists ? 'done' : 'todo') +
+        flowItem(3, s.configExists, '保存映射并设置开机自动映射任务', '默认依次映射为 Delete / 右 Shift / 左 Alt / 右 Alt / 右 Win，可在【检测映射】中自定义目标键与组合键；保存时同时设置开机自动映射任务，也可在本页自定义任务名称', s.configExists ? 'done' : 'todo') +
         flowItem(4, false, '验证并重启确认', '在【验证测试】页验证映射与普通键/外接键盘；重启后再回到本页确认“驱动运行中 + 映射运行中”', 'todo') +
         '</div></div>';
     }
@@ -448,20 +483,74 @@
     }
     html += '<button class="btn btn-ghost push-right" data-action="goto" data-tab="mapping">检测映射页</button></div>';
     if (s.configExists && !driverOk) html += '<div class="small text-warn mt-8">驱动未安装或未生效，映射暂时无法启动。</div>';
-    if (s.kanataRunning && s.autostartEnabled) html += '<div class="small muted mt-8">当前映射由开机自启后台守护（SYSTEM 计划任务 JpKeyMap-Kanata）托管，关闭窗口最小化到托盘或退出设置界面后仍自动保持运行。</div>';
+    if (s.kanataRunning && s.autostartEnabled) html += '<div class="small muted mt-8">当前映射由开机自动映射任务「' + esc(currentTaskName()) + '」的 SYSTEM 后台守护托管，关闭设置界面后仍自动保持运行。</div>';
     html += '</div>';
     html += '</div>'; // end grid-2
 
     html += '<div class="grid-2 mt-16">';
-    // autostart card
+    // 开机自动映射任务卡片（可自定义任务名称）
+    const task = s.task || { name: currentTaskName(), found: false, enabled: false, running: false, actionOk: false, ok: false, state: '', error: null };
+    const savedTaskName = task.name || s.taskName || '';
+    const draft = taskNameDraft;
+    const draftCheck = validateTaskName(draft);
+    const draftDirty = draftCheck.name !== savedTaskName;
+    let taskBadge = '';
+    let taskStateText = '';
+    if (task.ok) {
+      taskBadge = '<span class="badge green">已设置成功</span>';
+      taskStateText = '计划任务「' + esc(savedTaskName) + '」已创建并启用，开机时由 SYSTEM 后台运行守护进程并拉起 Kanata（当前状态：' + esc(task.state || '未知') + '）。';
+      if (!s.kanataRunning) {
+        taskStateText += ' 当前未检测到映射进程（Kanata），可点击下方按钮重新设置/启动。';
+      }
+    } else if (!s.admin) {
+      taskBadge = '<span class="badge amber">待管理员确认</span>';
+      taskStateText = '当前不是管理员权限，无法查询计划任务状态。' + (task.error ? '（' + esc(task.error) + '）' : '');
+    } else if (task.found && !task.enabled) {
+      taskBadge = '<span class="badge red">已禁用</span>';
+      taskStateText = '计划任务「' + esc(savedTaskName) + '」存在但已被禁用；请点击下方【重新设置/启动映射】恢复。';
+    } else if (task.found && !task.actionOk) {
+      taskBadge = '<span class="badge red">动作异常</span>';
+      taskStateText = '计划任务「' + esc(savedTaskName) + '」已存在，但启动命令不是当前程序（' + esc(s.baseDir) + '\\JpKeyMap.exe --op run-kanata），请重新设置。';
+    } else if (task.error) {
+      taskBadge = '<span class="badge red">查询失败</span>';
+      taskStateText = '查询计划任务失败：' + esc(task.error);
+    } else {
+      taskBadge = '<span class="badge gray">未设置</span>';
+      taskStateText = '未设置：计划任务「' + esc(savedTaskName) + '」不存在，重启后不会自动运行映射。';
+    }
+    let taskHint = '';
+    if (draftCheck.ok) {
+      if (draftDirty) {
+        taskHint = '<span class="text-warn">保存后会注册新任务「' + esc(draftCheck.name) + '」' +
+          (task.found ? '，并删除旧任务「' + esc(savedTaskName) + '」' : '') +
+          '；同时停止当前映射并通过新任务重新启动。</span>';
+      } else if (task.ok) {
+        taskHint = '当前任务名已保存到 <code>' + esc(s.baseDir) + '\\config\\settings.json</code>。修改名称后可重命名任务；点击按钮可按当前名称重新设置并启动映射。';
+      } else {
+        taskHint = '仅支持中文、英文字母、数字、空格及 - _ . ( )，最长 ' + MAX_TASK_NAME_CHARS + ' 个字符；设置后会写入 <code>' + esc(s.baseDir) + '\\config\\settings.json</code> 并立即启动映射。';
+      }
+    } else {
+      taskHint = '<span class="text-err">' + esc(draftCheck.error) + '</span>';
+    }
+    const setBtnDisabled = busy.autostart || !s.admin || !draftCheck.ok;
+    const setBtnLabel = busy.autostart ? '<span class="spinner"></span> 正在设置…' : (task.ok && !draftDirty ? '重新设置 / 启动映射' : '设置开机映射任务');
+    const removeDisabled = busy.autostart || !s.admin || (!task.found && !s.kanataRunning && !s.legacyTaskPresent);
     html +=
-      '<div class="card"><div class="card-head"><div class="card-title"><h2>开机自动启动</h2>' +
-      '<div class="card-sub">计划任务 JpKeyMap-Kanata：开机时以 SYSTEM 身份后台运行守护进程并拉起 Kanata</div></div>' +
-      (s.autostartEnabled ? '<span class="badge green">已启用</span>' : '<span class="badge gray">未启用</span>') + '</div>' +
-      '<div class="toggle-row"><label class="switch"><input type="checkbox" data-change="autostart" ' + (s.autostartEnabled ? 'checked' : '') + ' ' + ((!s.configExists || busy.autostart) ? 'disabled' : '') + '><span class="slider"></span></label>' +
-      '<div class="step-body"><div class="step-title">' + (busy.autostart ? '正在处理…' : (s.autostartEnabled ? '已开启：重启后映射自动生效' : '关闭：重启后不会自动运行')) + '</div>' +
-      '<div class="small muted">' + (s.configExists ? '切换时会请求管理员权限（UAC 请点“是”）。关闭开关会同时停止当前后台守护与映射。' : '请先在【检测映射】页保存映射配置后再开启。') + '</div></div></div>' +
-      (s.legacyTaskPresent ? '<div class="small text-warn mt-8">检测到旧版计划任务，启用自启或执行回滚时会自动清理。</div>' : '') +
+      '<div class="card"><div class="card-head"><div class="card-title"><h2>设置开机自动映射任务</h2>' +
+      '<div class="card-sub">开机时以 SYSTEM 身份后台运行守护进程并拉起 Kanata；计划任务名称可自定义</div></div>' +
+      taskBadge + '</div>' +
+      '<div class="small" style="word-break:break-word">' + taskStateText + '</div>' +
+      '<div class="task-name-row mt-12">' +
+      '<label class="small muted" for="task-name-input">计划任务名称</label>' +
+      '<div class="task-name-controls">' +
+      '<input id="task-name-input" class="text-input" type="text" maxlength="' + MAX_TASK_NAME_CHARS + '" spellcheck="false" autocomplete="off" value="' + esc(draft) + '" placeholder="例如：日文键盘映射-开机任务" ' + (busy.autostart ? 'disabled' : '') + '>' +
+      '<button id="set-mapping-task-btn" type="button" class="btn btn-primary" data-action="set-mapping-task" ' + (setBtnDisabled ? 'disabled' : '') + '>' + setBtnLabel + '</button>' +
+      '<button id="remove-mapping-task-btn" type="button" class="btn btn-ghost" data-action="remove-mapping-task" ' + (removeDisabled ? 'disabled' : '') + '>移除开机映射任务</button>' +
+      '</div>' +
+      '<div id="task-name-hint" class="small muted mt-8">' + taskHint + '</div>' +
+      '</div>' +
+      (s.legacyTaskPresent ? '<div class="small text-warn mt-8">检测到旧版计划任务，设置或移除开机自动映射任务时会自动清理。</div>' : '') +
+      '<div class="small muted mt-8">设置/移除直接在本程序内以管理员权限执行。关闭设置窗口前会检查该任务是否设置成功。</div>' +
       '</div>';
     // info card
     html +=
@@ -489,10 +578,10 @@
 
     html +=
       '<div class="card danger mt-16"><div class="card-head"><div class="card-title"><h2>回滚与卸载</h2>' +
-      '<div class="card-sub">恢复内置键盘原始行为，移除驱动、开机自启与守护进程</div></div><span class="badge red">不可逆</span></div>' +
-      '<p class="small muted">将停止 Kanata 与后台守护、删除开机自启任务、卸载 Interception 驱动，并从备份恢复安装前的键盘/鼠标类注册表快照；完成后需要重启电脑。备份、日志与本程序会保留；本次操作不创建/修改系统还原点。</p>' +
+      '<div class="card-sub">恢复内置键盘原始行为，移除驱动、开机自动映射任务与守护进程</div></div><span class="badge red">不可逆</span></div>' +
+      '<p class="small muted">将停止 Kanata 与后台守护、删除开机自动映射任务、卸载 Interception 驱动，并从备份恢复安装前的键盘/鼠标类注册表快照；完成后需要重启电脑。备份、日志与本程序会保留；本次操作不创建/修改系统还原点。</p>' +
       '<div class="row"><button class="btn btn-danger-ghost" data-action="rollback-ask">一键回滚 / 卸载驱动…</button>' +
-      '<button class="btn btn-ghost push-right" data-action="quit-ask">退出设置界面</button>' +
+      '<button class="btn btn-ghost push-right" data-action="quit-ask">关闭设置界面</button>' +
       '<button class="btn btn-ghost" data-action="refresh">刷新状态</button></div></div>';
 
     root.innerHTML = html;
@@ -736,13 +825,14 @@
     html += '<div class="small muted mt-8">点击“修改输出…”：只选 1 个键就是单键映射；多选则为该特殊键的组合输出，按一次该特殊键即可同时输出所选按键。组合由这个特殊键单独触发，不需要同时按多个特殊键。仅内置键盘被拦截，外接/虚拟键盘不受影响。</div>';
     html += '</div>';
 
+    const mappingTaskName = currentTaskName() || 'JpKeyMap-Kanata';
     html += '<div class="card">';
-    html += '<div class="row"><label class="switch"><input type="checkbox" data-change="apply-autostart" ' + (applyEnableAutostart ? 'checked' : '') + ' ' + (busy.apply ? 'disabled' : '') + '><span class="slider"></span></label>' +
-      '<div class="step-body"><div class="step-title">同时启用开机自动启动（后台静默守护）</div>' +
-      '<div class="small muted">勾选后会注册 SYSTEM 计划任务 JpKeyMap-Kanata；重启后自动拉起 Kanata，仅内置键盘生效。</div></div></div>';
+    html += '<div class="row"><label class="switch"><input type="checkbox" data-change="apply-mapping-task" ' + (applyEnableMappingTask ? 'checked' : '') + ' ' + (busy.apply ? 'disabled' : '') + '><span class="slider"></span></label>' +
+      '<div class="step-body"><div class="step-title">同时设置开机自动映射任务（后台静默守护）</div>' +
+      '<div class="small muted">勾选后会按当前任务名「' + esc(mappingTaskName) + '」注册 SYSTEM 计划任务；任务名称可在保存后到【状态与安装】页自定义。重启后自动拉起 Kanata，仅内置键盘生效。</div></div></div>';
 
     if (!(s.driverInstalled && s.driverRunning)) {
-      html += '<div class="banner warn mt-12"><div class="banner-body">Interception 驱动' + (s.driverInstalled ? '已安装但尚未生效（需要重启电脑）' : '尚未安装') + '。现在保存会写入配置' + (applyEnableAutostart ? '并注册自启任务' : '') + '，但映射要等驱动安装并重启后才能运行。</div></div>';
+      html += '<div class="banner warn mt-12"><div class="banner-body">Interception 驱动' + (s.driverInstalled ? '已安装但尚未生效（需要重启电脑）' : '尚未安装') + '。现在保存会写入配置' + (applyEnableMappingTask ? '并按当前任务名注册开机映射任务' : '') + '，但映射要等驱动安装并重启后才能运行。</div></div>';
     }
     html += '<div class="row mt-16"><button class="btn btn-primary btn-lg" data-action="apply-mapping" ' + ((busy.apply || !v.ok) ? 'disabled' : '') + '>' +
       (busy.apply ? '<span class="spinner"></span> 正在应用…（UAC 请点“是”）' : '保存配置并启用映射') + '</button>' +
@@ -805,7 +895,7 @@
     renderAll();
     try {
       const mapping = buildMappingPayload();
-      const res = await invoke('apply_mapping', { enableAutostart: applyEnableAutostart, mapping: mapping });
+      const res = await invoke('apply_mapping', { enableMappingTask: applyEnableMappingTask, mapping: mapping });
       setBanner(res.ok ? 'ok' : 'err', res.message, { title: '保存并启用映射', needsReboot: res.needsReboot });
     } catch (e) {
       setBanner('err', err(e), { title: '保存并启用映射失败' });
@@ -844,16 +934,74 @@
     await refreshStatus(true);
   }
 
-  async function toggleAutostart(enabled) {
+  // 输入任务名时只更新提示与按钮状态，不重绘整个页面（避免失焦和打断中文输入法）。
+  function onTaskNameInput(raw) {
+    taskNameDraft = String(raw == null ? '' : raw);
+    const s = status || {};
+    const task = s.task || {};
+    const draftCheck = validateTaskName(taskNameDraft);
+    const savedTaskName = (task && task.name) || s.taskName || '';
+    const draftDirty = draftCheck.name !== savedTaskName;
+    const hint = $('#task-name-hint');
+    if (hint) {
+      let html = '';
+      if (draftCheck.ok) {
+        if (draftDirty) {
+          html = '<span class="text-warn">保存后会注册新任务「' + esc(draftCheck.name) + '」' +
+            (task.found ? '，并删除旧任务「' + esc(savedTaskName) + '」' : '') +
+            '；同时停止当前映射并通过新任务重新启动。</span>';
+        } else if (task.ok) {
+          html = '当前任务名已保存到 <code>' + esc(s.baseDir || '') + '\\config\\settings.json</code>。修改名称后可重命名任务；点击按钮可按当前名称重新设置并启动映射。';
+        } else {
+          html = '仅支持中文、英文字母、数字、空格及 - _ . ( )，最长 ' + MAX_TASK_NAME_CHARS + ' 个字符；设置后会写入 <code>' + esc(s.baseDir || '') + '\\config\\settings.json</code> 并立即启动映射。';
+        }
+      } else {
+        html = '<span class="text-err">' + esc(draftCheck.error) + '</span>';
+      }
+      hint.innerHTML = html;
+    }
+    const setBtn = $('#set-mapping-task-btn');
+    if (setBtn) {
+      setBtn.disabled = busy.autostart || !s.admin || !draftCheck.ok;
+      setBtn.textContent = task.ok && !draftDirty ? '重新设置 / 启动映射' : '设置开机映射任务';
+    }
+  }
+
+  async function setMappingTask() {
     if (busy.autostart) return;
+    const check = validateTaskName(taskNameDraft);
+    if (!check.ok) {
+      setBanner('err', check.error, { title: '任务名称无效' });
+      return;
+    }
+    const name = check.name;
+    const ae = document.activeElement;
+    if (ae && ae.id === 'task-name-input') ae.blur();
+    taskNameDraft = name;
     busy.autostart = true;
-    setBanner('info', enabled ? '正在请求管理员权限并启用开机自启…请在弹出的 UAC 窗口点击“是”。' : '正在请求管理员权限并关闭开机自启…请在弹出的 UAC 窗口点击“是”。', { title: '开机自动启动' });
+    setBanner('info', '正在设置开机自动映射任务「' + name + '」…（注册/更新计划任务并启动映射，可能需要数十秒）', { title: '设置开机自动映射任务' });
     renderAll();
     try {
-      const res = await invoke('set_autostart', { enabled: enabled });
-      setBanner(res.ok ? 'ok' : 'err', res.message, { title: '开机自动启动' });
+      const res = await invoke('set_mapping_task', { taskName: name });
+      setBanner(res.ok ? 'ok' : 'err', res.message, { title: '设置开机自动映射任务' });
     } catch (e) {
-      setBanner('err', err(e), { title: '开机自动启动设置失败' });
+      setBanner('err', err(e), { title: '设置开机自动映射任务失败' });
+    }
+    busy.autostart = false;
+    await refreshStatus(true);
+  }
+
+  async function removeMappingTask() {
+    if (busy.autostart) return;
+    const name = currentTaskName();
+    busy.autostart = true;
+    setBanner('info', '正在移除开机自动映射任务「' + name + '」并恢复手动映射…', { title: '移除开机自动映射任务' });
+    renderAll();
+    try {
+      const res = await invoke('remove_mapping_task');
+      setBanner(res.ok ? 'ok' : 'err', res.message, { title: '移除开机自动映射任务' });
+    } catch (e) {
+      setBanner('err', err(e), { title: '移除开机自动映射任务失败' });
     }
     busy.autostart = false;
     await refreshStatus(true);
@@ -865,18 +1013,22 @@
     if (!root) return;
     root.innerHTML = '<div class="modal-overlay" data-action="modal-backdrop"><div class="modal">' + html + '</div></div>';
   }
+  let closeSeq = 0;
   function closeModal() {
+    closeSeq++;
     const root = $('#modal-root');
     if (root) root.innerHTML = '';
   }
   function showRollbackModal() {
+    const baseDir = (status && status.baseDir) || '程序目录';
+    const taskName = currentTaskName() || 'JpKeyMap-Kanata';
     showModal(
       '<h2>确认回滚并卸载 Interception 驱动？</h2>' +
       '<p class="small muted">此操作会恢复内置键盘的原始按键行为，并需要重启电脑完成清理。</p>' +
       '<ul>' +
       '<li>停止 Kanata 映射进程与后台守护进程</li>' +
-      '<li>删除开机自启计划任务 <code>JpKeyMap-Kanata</code>（含旧版任务）</li>' +
-      '<li>导出回滚前快照到 <code>C:\\ProgramData\\JpKeyMap\\backup\\rollback-时间戳\\</code></li>' +
+      '<li>删除开机自动映射计划任务 <code>' + esc(taskName) + '</code>（含旧版任务）</li>' +
+      '<li>导出回滚前快照到 <code>' + esc(baseDir) + '\\backup\\rollback-时间戳\\</code></li>' +
       '<li>执行 <code>install-interception.exe /uninstall</code> 卸载驱动</li>' +
       '<li>从安装前备份恢复键盘/鼠标类 UpperFilters（失败时重置为 Windows 默认值）</li>' +
       '<li>清理残留的 keyboard / mouse 驱动服务键（如存在）</li>' +
@@ -919,11 +1071,78 @@
       setBanner('err', err(e), { title: '重启请求未执行' });
     }
   }
-  function showQuitModal() {
+  async function showCloseConfirm() {
+    const seq = ++closeSeq;
+    const taskName = currentTaskName() || 'JpKeyMap-Kanata';
     showModal(
-      '<h2>退出设置界面？</h2><p class="small muted">直接关闭窗口会最小化到系统托盘，映射继续运行。此处退出会结束设置界面进程（托盘图标消失）并释放 WebView 内存；<b>不会停止</b>已运行的 Kanata 映射与开机自启守护。如需停止映射，请先点击【停止映射】或【一键回滚】。下次可从开始菜单或桌面重新打开本程序。</p>' +
-      '<div class="modal-actions"><button class="btn btn-ghost" data-action="modal-close">取消</button>' +
-      '<button class="btn btn-primary" data-action="quit-confirm">退出设置界面</button></div>'
+      '<h2>正在检查计划任务…</h2>' +
+      '<p class="small muted">正在确认开机自动映射计划任务 <code>' + esc(taskName) + '</code> 是否设置成功，请稍候…</p>'
+    );
+    let c = null;
+    try {
+      c = await invoke('get_close_check');
+    } catch (e) {
+      c = { admin: false, taskName: taskName, taskFound: false, taskEnabled: false, taskRunning: false, taskActionOk: false, taskOk: false, taskState: '', taskError: err(e), kanataRunning: false, kanataPid: null };
+    }
+    if (seq !== closeSeq) return;
+    renderCloseCheckModal(c || {});
+  }
+  function renderCloseCheckModal(c) {
+    const taskOk = !!c.taskOk;
+    const running = !!c.taskRunning;
+    const kanata = !!c.kanataRunning;
+    const allOk = taskOk && running && kanata;
+    const taskName = c.taskName || currentTaskName() || 'JpKeyMap-Kanata';
+    let taskBadge = '';
+    let taskText = '';
+    if (!c.admin) {
+      taskBadge = '<span class="badge gray">无法查询</span>';
+      taskText = '需要以管理员身份运行本程序才能查询计划任务状态' + (c.taskError ? '（' + esc(c.taskError) + '）' : '');
+    } else if (!c.taskFound) {
+      taskBadge = '<span class="badge red">未设置</span>';
+      taskText = '未找到计划任务「' + esc(taskName) + '」' + (c.taskError ? '：' + esc(c.taskError) : '');
+    } else if (!c.taskEnabled) {
+      taskBadge = '<span class="badge red">已禁用</span>';
+      taskText = '计划任务「' + esc(taskName) + '」存在但已被禁用';
+    } else if (!c.taskActionOk) {
+      taskBadge = '<span class="badge red">动作异常</span>';
+      taskText = '计划任务「' + esc(taskName) + '」存在，但启动命令不是预期的 JpKeyMap.exe --op run-kanata';
+    } else if (!running) {
+      taskBadge = '<span class="badge amber">已配置 · 未运行</span>';
+      taskText = '计划任务「' + esc(taskName) + '」已启用，但当前状态为 ' + esc(c.taskState || '未知') + '（未在后台运行）';
+    } else {
+      taskBadge = '<span class="badge green">已启用 · 运行中</span>';
+      taskText = '计划任务「' + esc(taskName) + '」已设置成功（SYSTEM 后台守护运行中）';
+    }
+    let overallCls = 'err';
+    let overallHtml = '';
+    if (allOk) {
+      overallCls = 'ok';
+      overallHtml = '<b>计划任务设置成功：</b>关闭窗口后映射继续由后台守护进程与 Kanata 运行，重启电脑后也会自动生效。';
+    } else if (taskOk && !running) {
+      overallCls = 'warn';
+      overallHtml = '<b>提醒：</b>计划任务已配置但没有在运行。关闭窗口后当前已运行的映射不受影响，但开机映射任务状态异常，建议返回设置点击【重新设置 / 启动映射】。';
+    } else if (taskOk && running && !kanata) {
+      overallCls = 'warn';
+      overallHtml = '<b>提醒：</b>计划任务正在运行，但当前没有检测到 Kanata 映射进程。关闭窗口不会修复映射，请先到【状态与安装】页检查驱动和映射。';
+    } else if (!c.admin) {
+      overallCls = 'warn';
+      overallHtml = '<b>无法确认：</b>当前不是管理员权限，无法查询计划任务。关闭窗口只会结束设置界面，不会停止后台映射；如需确认开机映射任务，请以管理员身份重新运行本程序。';
+    } else {
+      overallCls = 'err';
+      overallHtml = '<b>计划任务未设置成功：</b>关闭窗口后重启电脑时映射不会自动生效。建议先取消，到【状态与安装】页设置开机自动映射任务，或【检测映射】页保存并启用映射。' + (kanata ? '（当前映射进程仍在运行，关闭本次不会停止它，但重启后不会恢复。）' : '');
+    }
+    const confirmLabel = allOk ? '关闭窗口' : '仍要关闭';
+    showModal(
+      '<h2>关闭设置界面？</h2>' +
+      '<div class="kv mt-12">' +
+      '<div class="k">计划任务</div><div class="v">' + taskBadge + ' ' + taskText + '</div>' +
+      '<div class="k">后台映射</div><div class="v">' + (kanata ? '<span class="badge green">运行中</span> Kanata PID ' + Number(c.kanataPid || 0) : '<span class="badge amber">未运行</span>') + '</div>' +
+      '</div>' +
+      '<div class="banner ' + overallCls + ' mt-12" style="margin-bottom:0"><div class="banner-body">' + overallHtml + '</div></div>' +
+      '<p class="small muted mt-12">关闭窗口会结束设置界面进程并释放 WebView 内存；后台映射由 SYSTEM 计划任务守护，不会停止。如需停止映射，请先点击【停止映射】或【一键回滚】。</p>' +
+      '<div class="modal-actions"><button class="btn btn-ghost" data-action="modal-close">返回设置</button>' +
+      '<button class="btn ' + (allOk ? 'btn-primary' : 'btn-danger') + '" data-action="quit-confirm">' + confirmLabel + '</button></div>'
     );
   }
 
@@ -1008,7 +1227,7 @@
       '<div class="card-sub">仅代表本次开机会话的验证结果；重启后请回到状态页确认并在需要时重新验证</div></div></div>';
     const items = [
       ['Interception 驱动运行中', s.driverInstalled && s.driverRunning],
-      ['开机自启已启用', !!s.autostartEnabled],
+      ['开机自动映射任务已设置' + (currentTaskName() ? '（' + currentTaskName() + '）' : ''), !!s.autostartEnabled],
       ['Kanata 映射运行中', mappingOk],
       ['测试 A：普通键 / 外接键盘未触发目标按键映射', !!(verify.baseline && verify.baseline.pass === true)],
       ['测试 B：5 个特殊键输出到配置的目标按键', !!(verify.mapping && verify.mapping.pass === true)],
@@ -1187,6 +1406,8 @@
       case 'picker-clear': picker.keys = []; renderPickerModal(); break;
       case 'picker-default': picker.keys = [TARGETS[picker.slot] || 'Delete']; renderPickerModal(); break;
       case 'picker-apply': applyPicker(); break;
+      case 'set-mapping-task': setMappingTask(); break;
+      case 'remove-mapping-task': removeMappingTask(); break;
       case 'start-mapping': startMapping(); break;
       case 'stop-mapping': stopMapping(); break;
       case 'open-folder':
@@ -1196,7 +1417,7 @@
       case 'rollback-confirm': doRollback(); break;
       case 'reboot-ask': showRebootModal(); break;
       case 'reboot-confirm': closeModal(); doReboot(); break;
-      case 'quit-ask': showQuitModal(); break;
+      case 'quit-ask': showCloseConfirm(); break;
       case 'quit-confirm': closeModal(); try { await invoke('exit_app'); } catch (e) { toast(err(e), 'err'); } break;
       case 'modal-close': closeModal(); break;
       case 'verify-begin': beginTest(el.dataset.kind); break;
@@ -1218,13 +1439,25 @@
     if (el.disabled) return;
     handleAction(action, el);
   });
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el && el.id === 'task-name-input') onTaskNameInput(el.value);
+  });
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-change]');
     if (!el) return;
-    if (el.dataset.change === 'autostart') toggleAutostart(el.checked);
-    else if (el.dataset.change === 'apply-autostart') applyEnableAutostart = el.checked;
+    if (el.dataset.change === 'apply-mapping-task') applyEnableMappingTask = el.checked;
   });
   document.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (el && el.id === 'task-name-input') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const btn = $('#set-mapping-task-btn');
+        if (btn && !btn.disabled) setMappingTask();
+      }
+      return;
+    }
     if (e.key === 'Escape') closeModal();
   });
 
@@ -1375,8 +1608,9 @@
       if (!v.ok) report = report; // still show report card (validated in UI)
     }
     // restore apply checkbox default true
-    applyEnableAutostart = true;
+    applyEnableMappingTask = true;
     setTab('status');
+    try { await window.__TAURI__.event.listen('ui-close-requested', () => { showCloseConfirm(); }); } catch (_) { /* ignore */ }
     if (statusTimer) clearInterval(statusTimer);
     statusTimer = setInterval(() => {
       if (document.hidden) return;

@@ -206,7 +206,14 @@ pub struct TargetOption {
 #[serde(rename_all = "camelCase")]
 pub struct PendingApply {
     pub config: MappingConfig,
-    pub enable_autostart: bool,
+    /// 保存映射时是否同时设置开机自动映射任务。
+    pub enable_mapping_task: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingTask {
+    pub task_name: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -219,6 +226,22 @@ pub struct OpResult {
     pub timestamp: String,
 }
 
+/// 开机自动映射计划任务的当前状态（供状态页与关闭前检查使用）。
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskStatus {
+    /// 当前配置的任务名称。
+    pub name: String,
+    pub found: bool,
+    pub enabled: bool,
+    pub running: bool,
+    pub action_ok: bool,
+    /// found && enabled && action_ok
+    pub ok: bool,
+    pub state: String,
+    pub error: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -228,7 +251,10 @@ pub struct Status {
     pub needs_reboot: bool,
     pub kanata_running: bool,
     pub kanata_pid: Option<u32>,
+    /// 兼容字段：开机自动映射任务是否已正确设置（存在、启用且动作正确）。
     pub autostart_enabled: bool,
+    pub task_name: String,
+    pub task: TaskStatus,
     pub legacy_task_present: bool,
     pub mapping: Option<MappingConfig>,
     pub hook_ready: bool,
@@ -238,6 +264,26 @@ pub struct Status {
     pub driver_installer_present: bool,
     pub base_dir: String,
     pub config_exists: bool,
+}
+
+/// Result shown to the user before closing the settings window:
+/// whether the scheduled task is correctly registered/enabled/running.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseCheck {
+    pub admin: bool,
+    /// 当前配置的任务名称（用户可自定义）。
+    pub task_name: String,
+    pub task_found: bool,
+    pub task_enabled: bool,
+    pub task_running: bool,
+    pub task_action_ok: bool,
+    /// found && enabled && action matches `JpKeyMap.exe --op run-kanata`
+    pub task_ok: bool,
+    pub task_state: String,
+    pub task_error: Option<String>,
+    pub kanata_running: bool,
+    pub kanata_pid: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

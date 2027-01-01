@@ -58,17 +58,21 @@ path_fn!(kanata_exe, "bin\\kanata_wintercept.exe");
 path_fn!(kanata_cfg, "config\\kanata.kbd");
 path_fn!(kanata_cfg_tmp, "config\\kanata.kbd.new");
 path_fn!(app_config, "config\\config.json");
+/// 应用级设置（例如自定义的开机自动映射任务名）。
+path_fn!(app_settings, "config\\settings.json");
 /// Pre-rename config file name, read as a fallback when `config.json` is absent.
 path_fn!(legacy_app_config, "config\\g83-config.json");
 path_fn!(installed_exe, "JpKeyMap.exe");
 
-pub const TASK_NAME: &str = "JpKeyMap-Kanata";
+/// 历史版本使用过的计划任务名，注册/清理时一并处理。
 pub const LEGACY_TASKS: [&str; 3] = ["G83JisRemap-Kanata", "G83键盘映射", "G83Remap-Kanata"];
 
 path_fn!(out_log, "logs\\kanata-run.out.log");
 path_fn!(err_log, "logs\\kanata-run.err.log");
 path_fn!(pid_file, "logs\\kanata.pid");
 path_fn!(supervisor_log, "logs\\kanata-supervisor.log");
+/// 后台守护（`--op run-kanata`）写入自身 PID，便于快速停止而不必调用 WMI。
+path_fn!(supervisor_pid, "logs\\supervisor.pid");
 path_fn!(ops_log, "logs\\ops.log");
 path_fn!(last_op, "logs\\last-op.json");
 path_fn!(install_log, "logs\\install.log");
@@ -90,6 +94,11 @@ pub fn local_dir() -> PathBuf {
 
 pub fn pending_path() -> PathBuf {
     local_dir().join("pending-mapping.json")
+}
+
+/// 提权设置开机映射任务时传递自定义任务名的临时文件。
+pub fn pending_task_path() -> PathBuf {
+    local_dir().join("pending-task.json")
 }
 
 pub fn ensure_local_dir() {
